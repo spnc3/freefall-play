@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<meta property="og:title" content="FREEFALL">
+<meta property="og:description" content="Fall down a tower, dodge everything, beat your friends. Free, plays right in the browser.">
+<meta property="og:image" content="https://spnc3.github.io/freefall-play/icon.png">
+<title>FREEFALL</title>
+<meta name="claude:search" content="FREEFALL, a playable voxel game for phones in portrait: an endless faller. You drop down a tower, drag to dodge obstacles, collect coins and power-ups and pass thirteen themed stages that get faster. Other names: endless runner, falling game, arcade game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b1022">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+/* A phone fills the screen with the game; a computer shows it as a phone in the middle. */
+html, body { margin: 0; height: 100%; background: #0b1022; overflow: hidden; overscroll-behavior: none; }
+canvas, #cover { position: fixed; top: 0; bottom: 0; left: 50%; transform: translateX(-50%); height: 100dvh; width: min(100vw, 56.25dvh); }
+canvas { display: block; touch-action: none; outline: none; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+@media (max-aspect-ratio: 9/16) { canvas, #cover { width: 100vw; } }
+#cover { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: #0b1022; color: #ffd34d; font: 900 min(17vw, 88px)/1 Impact, "Arial Narrow", sans-serif; }
+#bar { width: 62%; height: 18px; border: 4px solid #ffd34d; }
+#fill { width: 0; height: 100%; background: #ffd34d; }
+#note { font: 600 16px/1.4 system-ui, sans-serif; color: #c9d3ee; text-align: center; padding: 0 24px; min-height: 3em; }
+</style>
+</head>
+<body>
+<canvas id="unity-canvas" tabindex="-1"></canvas>
+<div id="cover"><div>FREEFALL</div><div id="bar"><div id="fill"></div></div><div id="note">Loading...</div></div>
+<script>
+const note = document.getElementById('note'), fill = document.getElementById('fill');
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist();   // please keep the save
+
+// Manners. An iPhone in silent mode mutes the game, and music from another app plays on: Safari does both by itself for a page that only has
+// Web Audio. So this page CANNOT have an <audio> element or audioSession.type = 'playback': either one lifts silent mode.
+// Whatever takes the sound away (a call, an alarm, pulled headphones) or hides the page also stops the run. It goes on when the player says so.
+const Sound = window.AudioContext || window.webkitAudioContext;
+let sound, game;
+const pause = () => { if (game) game.SendMessage('Game', 'Pause'); };
+window.AudioContext = function () {                           // Unity hides its sound: it is caught here
+  sound = new Sound();
+  sound.addEventListener('statechange', () => { if (sound.state !== 'running') pause(); });
+  return sound;
+};
+const wake = () => { if (sound && sound.state !== 'running' && !document.hidden) sound.resume().catch(() => {}); };
+for (const touch of ['touchstart', 'touchend', 'mousedown', 'click']) addEventListener(touch, wake, true);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return wake();
+  pause();
+  if (sound) sound.suspend().catch(() => {});
+});
+
+const fail = e => {
+  const why = String(e && e.message || e);
+  // A host that keeps the big files to itself sends a few words instead of the game (claude.ai does that to everyone but the owner and invited Commenters).
+  note.textContent = /magic word|forbidden|unknown data format/i.test(why) ? 'The game files did not load. ' + (/claude/i.test(location.host) ? 'On this page they load only for its owner and for people invited as Commenter, signed in to Claude.' : 'Check the connection, then open the page again.') : 'It could not start on this device: ' + why;
+};
+const loader = document.createElement('script');
+loader.src = 'Build/web.loader.js?v=4b51fce2';
+loader.onerror = () => fail('the game files did not load');
+loader.onload = () => createUnityInstance(document.getElementById('unity-canvas'), {
+  dataUrl: 'Build/game-data.bin?v=72a559e4',
+  frameworkUrl: 'Build/framework.js?v=aa1a1790',
+  codeUrl: 'Build/game-wasm.bin?v=6e09ecea',
+  streamingAssetsUrl: 'StreamingAssets',
+  companyName: 'DefaultCompany', productName: 'FREEFALL', productVersion: '1.9.1',
+  devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),   // a 3x phone would draw twice the pixels for no visible gain
+  autoSyncPersistentDataPath: true,                            // coins and records are saved the moment they change
+  showBanner: (text, kind) => { if (kind === 'error') fail(text); }
+}, p => { fill.style.width = 100 * p + '%'; }).then(made => {
+  game = made;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) game.SendMessage('Game', 'LessMotion');
+  document.getElementById('cover').remove();
+}, fail);
+
+// Unity names the save folder after the page's address, and an update can change that address: the coins would seem gone.
+// So pack_web.py tells the game one fixed address, and the newest save from any other is copied to its folder, once.
+const HOME = '/idbfs/22bfbdf5057a0364cc9df076444d6caf', SAVE = '/PlayerPrefs';
+const bringSave = () => new Promise(done => {
+  const ask = indexedDB.open('/idbfs');
+  ask.onupgradeneeded = () => ask.transaction.abort();       // nobody has played here yet: Unity sets it up itself
+  ask.onerror = done;
+  ask.onsuccess = () => {
+    const db = ask.result, close = () => { db.close(); done(); }, found = [];
+    try {
+      const job = db.transaction('FILE_DATA', 'readwrite'), files = job.objectStore('FILE_DATA');
+      job.oncomplete = job.onabort = close;
+      files.openCursor().onsuccess = e => {
+        const at = e.target.result;
+        if (at) { found.push([at.key, at.value]); at.continue(); return; }
+        const saves = found.filter(f => f[0].endsWith(SAVE)).sort((a, b) => b[1].timestamp - a[1].timestamp);
+        if (!saves.length || saves.some(f => f[0] === HOME + SAVE)) return;
+        const from = saves[0][0].slice(0, -SAVE.length);
+        for (const [path, file] of found) if (path === from || path.startsWith(from + '/')) files.put(file, HOME + path.slice(from.length));
+      };
+    } catch { close(); }
+  };
+});
+bringSave().catch(() => {}).then(() => document.body.appendChild(loader));   // whatever happens, the game starts
+</script>
+</body>
+</html>
