@@ -59,14 +59,14 @@ const fail = e => {
   note.textContent = /magic word|forbidden|unknown data format/i.test(why) ? 'The game files did not load. ' + (/claude/i.test(location.host) ? 'On this page they load only for its owner and for people invited as Commenter, signed in to Claude.' : 'Check the connection, then open the page again.') : 'It could not start on this device: ' + why;
 };
 const loader = document.createElement('script');
-loader.src = 'Build/web.loader.js?v=4b51fce2';
+loader.src = 'Build/web.loader.js?v=829027df';
 loader.onerror = () => fail('the game files did not load');
 loader.onload = () => createUnityInstance(document.getElementById('unity-canvas'), {
-  dataUrl: 'Build/game-data.bin?v=72a559e4',
-  frameworkUrl: 'Build/framework.js?v=aa1a1790',
-  codeUrl: 'Build/game-wasm.bin?v=6e09ecea',
+  dataUrl: 'Build/game-data.bin?v=89665de7',
+  frameworkUrl: 'Build/framework.js?v=453ab4ae',
+  codeUrl: 'Build/game-wasm.bin?v=c4e4992a',
   streamingAssetsUrl: 'StreamingAssets',
-  companyName: 'DefaultCompany', productName: 'FREEFALL', productVersion: '1.9.1',
+  companyName: 'DefaultCompany', productName: 'FREEFALL', productVersion: '1.9.2',
   devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),   // a 3x phone would draw twice the pixels for no visible gain
   autoSyncPersistentDataPath: true,                            // coins and records are saved the moment they change
   showBanner: (text, kind) => { if (kind === 'error') fail(text); }
